@@ -1,58 +1,37 @@
-# Лабораторная работа 2. Spring Boot в Docker
+# Лабораторная работа 2.2. Docker Compose
 
-Небольшой сервис на Java 21. По адресу `/health` он возвращает свой статус и имя. Имя можно менять при запуске контейнера без пересборки образа.
+В этой версии у приложения появился счетчик. Spring Boot хранит его значение в PostgreSQL, а Nginx принимает запросы на порту 80 и передает их приложению.
 
 ## Как запустить
 
-Понадобится Docker с Compose. Maven соберет приложение внутри Docker, а в готовом контейнере Java будет работать без прав root.
+Понадобятся Docker с Compose и свободный порт 80. Можно сразу запускать с настройками по умолчанию.
 
 ```sh
-git clone -b lab-2 https://github.com/Catwithraincoat/docker-lab-2.git
+git clone -b lab-2.2 https://github.com/Catwithraincoat/docker-lab-2.git
 cd docker-lab-2
-docker compose -p lab-2 -f docker_compose.yml up --build --wait
-curl http://localhost:8080/health
+docker compose up -d
+docker compose ps
 ```
 
-В ответе будет `{"status":"UP","application":"demo"}`. Имя `demo` взято из [docker_compose.yml](docker_compose.yml).
+Откройте [localhost](http://localhost/). В новой базе счетчик равен нулю. По адресу [localhost/health](http://localhost/health) можно проверить, что приложение отвечает и видит базу.
 
-Если порт 8080 занят, перед запуском Compose выполните `export HOST_PORT=8082`. Тогда сервис будет доступен по адресу [localhost:8082/health](http://localhost:8082/health).
+Настройки можно поменять в `.env`. Для этого до первого запуска скопируйте [`.env.example`](.env.example) в `.env` и отредактируйте его.
 
-Чтобы остановить приложение, выполните `docker compose -p lab-2 -f docker_compose.yml down`.
+## Сохранится ли счетчик после перезапуска?
 
-## Запуск без Compose
-
-Зададим имя `lab2` через переменную `SPRING_APPLICATION_NAME`.
+Увеличим счетчик на единицу, удалим контейнеры и запустим их заново.
 
 ```sh
-docker build --build-arg SOURCE_DATE_EPOCH=1796083200 -t spring-health:1.0.0 .
-docker run --rm -d --name lab2-run -p 127.0.0.1:8082:8080 \
-  -e SPRING_APPLICATION_NAME=lab2 spring-health:1.0.0
+curl -X POST http://localhost/counter
+docker compose down
+docker compose up -d
+curl http://localhost/counter
 ```
 
-Через несколько секунд можно проверить ответ и остановить контейнер.
+Оба запроса должны вернуть одно и то же значение. Например, при первом запуске это будет `{"count":1}`.
 
-```sh
-curl http://localhost:8082/health
-docker stop lab2-run
-```
+PostgreSQL хранит данные в томе `pgdata`. Пароль создается автоматически и хранится в отдельном томе `db-secret`. Команда `docker compose down` сохраняет оба тома, а `docker compose down -v` удаляет их вместе с данными.
 
-В ответе появится новое имя — `{"status":"UP","application":"lab2"}`.
+## Как связаны контейнеры
 
-## Как перенести образ
-
-Для публикации в Docker Hub замените `your-user` на свой логин.
-
-```sh
-docker login
-./build-and-push.sh docker.io/your-user/spring-health:1.0.0
-```
-
-Можно обойтись и без Docker Hub. Сохраните образ командой `docker save -o app.tar spring-health:1.0.0`, перенесите файл на другой компьютер с той же архитектурой и выполните `docker load -i app.tar`.
-
-## Скриншоты
-
-![Контейнер запущен, Java работает без прав root](screenshots/01-compose.png)
-
-![Ответ сервиса при запуске через Compose](screenshots/02-health.png)
-
-![Имя приложения изменилось на lab2](screenshots/03-docker-run.png)
+Снаружи доступен только Nginx. Он обращается к `app:8080` по сети `frontend`. Приложение подключается к `db:5432` по сети `backend`. У Nginx доступа к этой сети нет.
